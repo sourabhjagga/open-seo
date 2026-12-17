@@ -42,7 +42,7 @@ services:
       proxy.aliases: "open-seo.godoxy.managedcloudvps.com"
       proxy.ports: "3001"
       proxy.protocols: http
-      proxy.idle_timeout: 1h
+      proxy.idle_timeout: 15m
       proxy.no_loading_page: "true"
       proxy.#1.middlewares.modifyRequest.setHeaders.Host: "10.0.0.4:3001"
     volumes:
