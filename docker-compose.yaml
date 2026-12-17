@@ -44,6 +44,7 @@ services:
       proxy.protocols: http
       proxy.idle_timeout: 2h
       proxy.no_loading_page: "true"
+      proxy.#1.middlewares.modifyRequest.setHeaders.Host: "10.0.0.4:3001"
     volumes:
       - open_seo_data:/app/.wrangler
 volumes:
