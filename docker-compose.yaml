@@ -38,8 +38,12 @@ services:
       # so the option stays disabled until this is set).
       - CONTEXT_API_KEY=${CONTEXT_API_KEY:-}
       - VITE_SHOW_DEVTOOLS=false
-    ports:
-      - "${PORT:-3001}:${PORT:-3001}"
+    labels:
+      proxy.aliases: "open-seo.godoxy.managedcloudvps.com"
+      proxy.ports: "3001"
+      proxy.protocols: http
+      proxy.idle_timeout: 2h
+      proxy.no_loading_page: "true"
     volumes:
       - open_seo_data:/app/.wrangler
 volumes:
