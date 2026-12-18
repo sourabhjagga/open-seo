@@ -3,6 +3,8 @@ services:
     image: ${OPEN_SEO_IMAGE:-ghcr.io/every-app/open-seo:latest}
     pull_policy: always
     restart: unless-stopped
+    ports:
+      - "10.0.0.4:13001:3001"
     # Forward EVERY .env value into the container. The explicit `environment:`
     # list below still wins for the values it names — without this, any .env
     # value not listed there (e.g. OPENROUTER_API_KEY) silently never reached
