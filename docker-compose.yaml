@@ -19,6 +19,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    labels:
+      sablier.enable: "true"
+      sablier.group: "openseo-standalone"
 
   runtime:
     image: ${OPENSEO_IMAGE:-ghcr.io/every-app/open-seo-standalone:latest}
