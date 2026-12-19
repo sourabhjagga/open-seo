@@ -1,53 +1,144 @@
+name: openseo-standalone
+
+# OpenSEO standalone stack (upstream v0.1.36) merged with the Edge/Sablier
+# settings from compose.edge.yaml. Coolify deploys this file in raw Compose mode.
+# The four data volumes are existing external volumes, so data created during
+# the old-image migration is preserved across Coolify deployments.
+
 services:
-  open-seo:
-    image: ${OPEN_SEO_IMAGE:-ghcr.io/every-app/open-seo:latest}
-    pull_policy: always
-    restart: unless-stopped
-    ports:
-      - "10.0.0.4:13001:3001"
-    # Forward EVERY .env value into the container. The explicit `environment:`
-    # list below still wins for the values it names — without this, any .env
-    # value not listed there (e.g. OPENROUTER_API_KEY) silently never reached
-    # the app. Compose errors if .env is missing; the quickstart's
-    # `cp .env.example .env` creates it.
-    env_file:
-      - .env
-    # Anonymous usage heartbeat controls: docs/SELF_HOSTING_DOCKER.md#telemetry
+  storage:
+    image: rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
     environment:
-      # Required for local Docker self-hosting: exposes Compose env vars to cloudflare:workers bindings.
-      - CLOUDFLARE_INCLUDE_PROCESS_ENV=true
-      - PORT=${PORT:-3001}
-      - ALLOWED_HOST=${ALLOWED_HOST:-}
-      - AUTH_MODE=local_noauth
-      - OPENSEO_TELEMETRY_DISABLED=${OPENSEO_TELEMETRY_DISABLED:-}
-      - DO_NOT_TRACK=${DO_NOT_TRACK:-}
-      - DATAFORSEO_API_KEY=${DATAFORSEO_API_KEY}
-      # Optional: AI features (the SAM agent). Without this the setup
-      # gate in the app asks for the key, but nothing here would forward it.
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      # Optional: Google Search Console. See
-      # docs/SELF_HOSTING_GOOGLE_SEARCH_CONSOLE.md
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
-      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
-      # Optional: encrypts saved Shopify crawler signatures for site audits
-      # (32+ characters, distinct from BETTER_AUTH_SECRET).
-      - CRAWLER_ACCESS_SECRET=${CRAWLER_ACCESS_SECRET:-}
-      # Optional: AI features (SAM, the in-app SEO agent)
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
-      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-}
-      # Optional: site audit "Render JavaScript" (Docker has no browser,
-      # so the option stays disabled until this is set).
-      - CONTEXT_API_KEY=${CONTEXT_API_KEY:-}
-      - VITE_SHOW_DEVTOOLS=false
-    labels:
-      proxy.aliases: "open-seo.godoxy.managedcloudvps.com"
-      proxy.ports: "3001"
-      proxy.protocols: http
-      proxy.idle_timeout: 15m
-      proxy.no_loading_page: "true"
-      proxy.#1.middlewares.modifyRequest.setHeaders.Host: "10.0.0.4:3001"
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY}
     volumes:
-      - open_seo_data:/app/.wrangler
+      - storage:/data
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, curl, -f, http://localhost:9000/health]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  runtime:
+    image: ${OPENSEO_IMAGE:-ghcr.io/every-app/open-seo-standalone:latest}
+    environment:
+      CELLD_BUCKET: openseo
+      S3_ENDPOINT: http://storage:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY:?Set STORAGE_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY:?Set STORAGE_SECRET_KEY in .env}
+      CELLD_MAX_RSS_MB: "1536"
+      CELLD_MAX_RESIDENT_CELLS: "64"
+      CELLD_V8_HEAP_LIMIT_MB: "256"
+      CELLD_MAX_REQUEST_BODY_BYTES: "33554432"
+      RUST_LOG: warn,cell_console=info
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    volumes:
+      - runtime:/data
+      - config:/config:ro
+    depends_on:
+      storage: { condition: service_healthy }
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/api/health]
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+    labels:
+      sablier.enable: "true"
+      sablier.group: "openseo-standalone"
+
+  init:
+    image: ${OPENSEO_IMAGE:-ghcr.io/every-app/open-seo-standalone:latest}
+    command: [sh, /opt/standalone/init.sh]
+    network_mode: service:runtime
+    environment:
+      CELLD_BUCKET: openseo
+      S3_ENDPOINT: http://storage:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY:?Set STORAGE_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY:?Set STORAGE_SECRET_KEY in .env}
+      AUTH_MODE: ${AUTH_MODE:-password}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3001}
+      CONTEXT_API_KEY: ${CONTEXT_API_KEY:-}
+      CLORO_API_KEY: ${CLORO_API_KEY:-}
+      SERP_PROVIDER: ${SERP_PROVIDER:-}
+      DATAFORSEO_API_KEY: ${DATAFORSEO_API_KEY:-}
+      TREG_API_TOKEN: ${TREG_API_TOKEN:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      CRAWLER_ACCESS_SECRET: ${CRAWLER_ACCESS_SECRET:-}
+    volumes:
+      - config:/config
+      - web-config:/web-config
+    depends_on:
+      runtime: { condition: service_started }
+    restart: "no"
+
+  crawl-gateway:
+    image: ${OPENSEO_IMAGE:-ghcr.io/every-app/open-seo-standalone:latest}
+    command: [node, /opt/standalone/crawl-gateway.mjs]
+    volumes:
+      - config:/config:ro
+    depends_on:
+      init: { condition: service_completed_successfully }
+    restart: unless-stopped
+    labels:
+      sablier.enable: "true"
+      sablier.group: "openseo-standalone"
+    healthcheck:
+      test: [CMD, curl, -sS, -o, /dev/null, http://localhost:8090/]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+
+  web:
+    image: nginx:1.30-alpine@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
+    container_name: open-seo-open-seo
+    ports:
+      - "127.0.0.1:${PORT:-3001}:80"
+      - "10.0.0.4:13001:80"
+    volumes:
+      - type: volume
+        source: web-config
+        target: /etc/nginx/conf.d
+        read_only: true
+        volume: { nocopy: true }
+    depends_on:
+      init: { condition: service_completed_successfully }
+      crawl-gateway: { condition: service_started }
+    restart: unless-stopped
+    labels:
+      sablier.enable: "true"
+      sablier.group: "openseo-standalone"
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost/api/health]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+
 volumes:
-  open_seo_data:
+  storage:
+    external: true
+    name: openseo-standalone_storage
+  runtime:
+    external: true
+    name: openseo-standalone_runtime
+  config:
+    external: true
+    name: openseo-standalone_config
+  web-config:
+    external: true
+    name: openseo-standalone_web-config
